@@ -1777,7 +1777,7 @@ async function load(silent){
   if(!silent) sync('Syncing...');
   try{
     const allItems=dedupeById(await apiAll('item_stock_fast?select=*&order=name,id'));
-    const allTxns=await api('GET','transactions?select=id,item_id,type,qty,date,note,supplier,customer,operator,created_at,credit_days,is_paid&order=created_at.desc&limit=500');
+    const allTxns=dedupeById(await apiAll('transactions?select=id,item_id,type,qty,date,note,supplier,customer,operator,created_at,credit_days,is_paid&order=created_at.desc,id'));
     window._allItemsCache=allItems;
     items=allItems.filter(i=>locKey(i.location)===locKey(currentLoc));
     const ids=new Set(items.map(i=>i.id));
