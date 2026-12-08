@@ -209,6 +209,11 @@ input:focus,select:focus{outline:none;border-color:#185FA5}
 
 <!-- ITEMS -->
 <div id="page-items" class="page">
+  <div class="card" id="indCopperFixCard" style="border-left:4px solid #e65100">
+    <div class="card-title">Fix Unit: IND COPPER WIRE (Meters → Coils)</div>
+    <div style="font-size:13px;color:#555;margin-bottom:8px">Changes unit to Coils for every item with IND COPPER in its name or brand. Quantities stay the same. Admin only.</div>
+    <button class="btn sm primary" onclick="fixIndCopperUnits()">Convert Meters → Coils</button>
+  </div>
   <div class="card" id="addItemCard">
     <div class="card-title">Add New Item</div>
     <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#185FA5;margin-bottom:10px;cursor:pointer">
@@ -1773,11 +1778,37 @@ async function saveCreditToSupabase(txnId,creditDays,isPaid){
     });
   }catch(e){console.warn('saveCreditToSupabase:',e);}
 }
+
+async function fixIndCopperUnits(){
+  if(!isAdmin){toast('Admin login required','err');return;}
+  try{
+    const rows=await apiAll('items?select=id,name,brand,unit&order=id');
+    const ind=rows.filter(r=>/IND\s*COPPER/i.test((r.name||'')+' '+(r.brand||'')));
+    const list=ind.filter(r=>(r.unit||'').trim().toLowerCase()!=='coils');
+    if(!ind.length){toast('No IND COPPER items found','err');return;}
+    if(!list.length){toast('All '+ind.length+' IND COPPER items are already in Coils','ok');return;}
+    if(!confirm('Change '+list.length+' IND COPPER item(s) to Coils?\n\n'+list.slice(0,15).map(r=>r.name+' ('+(r.unit||'-')+')').join('\n')+(list.length>15?'\n...':'')))return;
+    for(const r of list){await api('PATCH','items?id=eq.'+r.id,{unit:'Coils'});}
+    toast(list.length+' item(s) changed to Coils ✓','ok');
+    await load(true);
+  }catch(e){toast('Error: '+e.message,'err');}
+}
 async function load(silent){
   if(!silent) sync('Syncing...');
   try{
     const allItems=dedupeById(await apiAll('item_stock_fast?select=*&order=name,id'));
     const allTxns=dedupeById(await apiAll('transactions?select=id,item_id,type,qty,date,note,supplier,customer,operator,created_at,credit_days,is_paid&order=created_at.desc,id'));
+    // UNIT RULE: IND COPPER wire = COILS. All other wires & cables = METERS. Saved to database too.
+    const _fixU={Coils:[],Meters:[]};
+    const _ACC=/\b(TIE|TIES|CLIP|CLIPS|GLAND|GLANDS|LUG|LUGS|CONNECTOR|CONNECTORS|MESH|BRUSH|STRIPPER|CUTTER|CHANNEL|CASING|TRAY|DUCT|GUARD|HOLDER|CLAMP|CLAMPS|SADDLE|PULLER|TAPE)\b/i;
+    allItems.forEach(i=>{
+      const nm=(i.name||'')+' '+(i.brand||''),cur=(i.unit||'').trim().toLowerCase();
+      let want=null;
+      if(/IND\s*COPPER/i.test(nm))want='Coils';
+      else if(((i.category||'')==='Wires & Cables'||/WIRE|SQMM|CABLE/i.test(i.name||''))&&!_ACC.test(i.name||''))want='Meters';
+      if(want&&cur!==want.toLowerCase()){i.unit=want;_fixU[want].push(i.id);}
+    });
+    if(_fixU.Coils.length||_fixU.Meters.length){(async()=>{try{for(const u of ['Coils','Meters']){const ids=_fixU[u];for(let k=0;k<ids.length;k+=40){await api('PATCH','items?id=in.('+ids.slice(k,k+40).join(',')+')',{unit:u});}}}catch(e){console.warn('Unit save failed',e);}})();}
     window._allItemsCache=allItems;
     items=allItems.filter(i=>locKey(i.location)===locKey(currentLoc));
     const ids=new Set(items.map(i=>i.id));
