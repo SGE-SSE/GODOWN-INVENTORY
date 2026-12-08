@@ -1383,8 +1383,8 @@ input:focus,select:focus{outline:none;border-color:#185FA5}
 const SUPA_URL='https://ibawonlchzxmocoxkirz.supabase.co';
 const SUPA_KEY='sb_publishable_j3BvHCejXy9hOnlB0EpcSw_6nJM5N-l';
 const ADMIN_PIN='220593';
-const WIRE_COLORS=['RED','YELLOW','GREEN','BLUE','BLACK','WHITE','GREY'];
-const CLR_CSS={RED:'background:#e53935;color:#fff',YELLOW:'background:#FDD835;color:#333',GREEN:'background:#7CB342;color:#fff',BLUE:'background:#1E88E5;color:#fff',BLACK:'background:#212121;color:#FF8F00',WHITE:'background:#f5f5f5;color:#333;border:1px solid #ccc',GREY:'background:#9E9E9E;color:#fff'};
+const WIRE_COLORS=['RED','YELLOW','GREEN','BLUE','BLACK','WHITE','GREY','ORANGE','BROWN','PINK','VIOLET','CUSTOM'];
+const CLR_CSS={RED:'background:#e53935;color:#fff',YELLOW:'background:#FDD835;color:#333',GREEN:'background:#7CB342;color:#fff',BLUE:'background:#1E88E5;color:#fff',BLACK:'background:#212121;color:#FF8F00',WHITE:'background:#f5f5f5;color:#333;border:1px solid #ccc',GREY:'background:#9E9E9E;color:#fff',ORANGE:'background:#FB8C00;color:#fff',BROWN:'background:#6D4C41;color:#fff',PINK:'background:#EC407A;color:#fff',VIOLET:'background:#5E35B1;color:#fff',CUSTOM:'background:#8E24AA;color:#fff'};
 function bK(b){return (b||'Unknown Brand').toString().trim().replace(/\s+/g,' ').toUpperCase();}
 function locKey(l){return (l||'GODOWN').toString().trim().toUpperCase();}
 // Pipe sizes — ordered small→large; detection checks name for these tokens
@@ -1831,7 +1831,7 @@ function stock(id){
 }
 function isWire(item){const n=(item.name||'').toUpperCase();return n.includes('WIRE')||n.includes('SQMM')||n.includes('CABLE');}
 function baseName(name){let n=name.toUpperCase();WIRE_COLORS.forEach(c=>{n=n.replace(new RegExp('\\s+'+c+'$'),'').trim();});return n;}
-function isPipe(item){const n=(item.name||'').toUpperCase();return n.includes('PIPE')||n.includes('CONDUIT')||n.includes('TUBE')||n.includes('PVC')||n.includes('CPVC')||n.includes('UPVC')||n.includes('GI PIPE')||n.includes('MS PIPE')||n.includes('BEND')||n.includes('FLEXIBLE')||/\bLMS\b|\bMMS\b/.test(n);}
+function isPipe(item){const n=(item.name||'').toUpperCase();if(/CABLE|WIRE|SQMM/.test(n))return false;return n.includes('PIPE')||n.includes('CONDUIT')||n.includes('TUBE')||n.includes('PVC')||n.includes('CPVC')||n.includes('UPVC')||n.includes('GI PIPE')||n.includes('MS PIPE')||n.includes('BEND')||n.includes('FLEXIBLE')||/\bLMS\b|\bMMS\b/.test(n);}
 function getPipeSize(name){const n=(name||'').toUpperCase();return PIPE_SIZES.find(s=>n.includes(s))||null;}
 function pipeBaseName(name){let n=(name||'').toUpperCase();PIPE_SIZES.forEach(s=>{n=n.replace(new RegExp('\\s*'+s.replace('MM','\\s*MM')+'\\s*'),' ').trim();});return n.trim();}
 
@@ -2147,6 +2147,56 @@ function brandChange(prefix){
   if(prefix==='si')siSelItemId='';else soSelItemId='';
 }
 
+// Colour buttons for wires/cables in Stock In / Stock Out. Missing colours show as "+ COLOR" and are created on click.
+function wireColorChips(prefix,item){
+  const box=document.getElementById(prefix+'-clr-box'),btns=document.getElementById(prefix+'-clr-btns'),stk=document.getElementById(prefix+'-cur-stk');
+  const base=baseName(item.name),brand=item.brand||'';
+  const variants=items.filter(i=>(i.brand||'')===brand&&baseName(i.name)===base);
+  const curColor=WIRE_COLORS.find(c=>item.name.toUpperCase().endsWith(' '+c));
+  const COMMON=['RED','YELLOW','GREEN','BLUE','BLACK','CUSTOM'];
+  btns.innerHTML='';
+  WIRE_COLORS.forEach(c=>{
+    const v=variants.find(i=>i.name.toUpperCase().endsWith(' '+c));
+    if(!v&&!COMMON.includes(c))return;
+    const btn=document.createElement('button');btn.type='button';btn.className='clr-btn';
+    btn.style.cssText=CLR_CSS[c]||'background:#888;color:#fff';
+    if(v){
+      const vs=stock(v.id),vlow=vs<=v.min_stock&&v.min_stock>0;
+      btn.innerHTML='● '+c+' <span style="font-size:10px;opacity:.85">('+vs+')'+(vlow?' ⚠':'')+'</span>';
+      if(c===curColor)btn.classList.add('sel');
+      btn.addEventListener('click',function(){
+        document.querySelectorAll('#'+prefix+'-clr-btns .clr-btn').forEach(b=>b.classList.remove('sel'));
+        btn.classList.add('sel');
+        if(prefix==='si')siSelItemId=v.id;else soSelItemId=v.id;
+        const cs=stock(v.id),cl=cs<=v.min_stock&&v.min_stock>0;
+        stk.textContent=cs+' '+v.unit+(cl?' ⚠':'');stk.style.color=cl?'#c62828':'#2e7d32';
+        document.getElementById(prefix+'-qty').focus();
+      });
+    }else{
+      btn.innerHTML='+ '+c;btn.style.opacity='.55';btn.title='Create this colour';
+      btn.addEventListener('click',function(){createWireColor(prefix,item,base,c);});
+    }
+    btns.appendChild(btn);
+  });
+  box.style.display='block';
+}
+async function createWireColor(prefix,item,base,color){
+  const fullName=(base+' '+color).replace(/\s+/g,' ').trim().toUpperCase();
+  if(!confirm('Create new item:\n'+fullName+' ('+item.unit+') ?'))return;
+  try{
+    const res=await api('POST','items',{name:fullName,category:item.category,unit:item.unit,opening_stock:0,min_stock:item.min_stock||0,brand:item.brand||'',location:currentLoc});
+    const newId=res&&res[0]&&res[0].id;
+    await load(true);
+    if(newId){
+      brandChange(prefix);
+      const sel=document.getElementById(prefix+'-item');sel.value=newId;
+      itemChange(prefix);
+      toast(color+' item created ✓','ok');
+      document.getElementById(prefix+'-qty').focus();
+    }
+  }catch(e){toast('Error: '+e.message,'err');}
+}
+
 function itemChange(prefix){
   const itemId=document.getElementById(prefix+'-item').value;
   if(prefix==='si')siSelItemId=itemId;else soSelItemId=itemId;
@@ -2155,33 +2205,7 @@ function itemChange(prefix){
   const s=stock(itemId),low=s<=item.min_stock&&item.min_stock>0;
   const stk=document.getElementById(prefix+'-cur-stk');
   stk.textContent=s+' '+item.unit+(low?' ⚠':'');stk.style.color=low?'#c62828':'#2e7d32';
-  if(isWire(item)){
-    const base=baseName(item.name),brand=item.brand||'';
-    const variants=items.filter(i=>(i.brand||'')===brand&&baseName(i.name)===base);
-    const colored=variants.filter(i=>WIRE_COLORS.some(c=>i.name.toUpperCase().endsWith(' '+c)));
-    if(colored.length>1){
-      const btns=document.getElementById(prefix+'-clr-btns');btns.innerHTML='';
-      WIRE_COLORS.forEach(c=>{
-        const v=colored.find(i=>i.name.toUpperCase().endsWith(' '+c));if(!v)return;
-        const vs=stock(v.id),vlow=vs<=v.min_stock&&v.min_stock>0;
-        const btn=document.createElement('button');btn.type='button';btn.className='clr-btn';
-        btn.style.cssText=CLR_CSS[c]||'background:#888;color:#fff';
-        btn.innerHTML='● '+c+' <span style="font-size:10px;opacity:.85">('+vs+')'+(vlow?' ⚠':'')+'</span>';
-        const curColor=WIRE_COLORS.find(c2=>item.name.toUpperCase().endsWith(' '+c2));
-        if(c===curColor)btn.classList.add('sel');
-        btn.addEventListener('click',(function(vid,btnEl){return function(){
-          document.querySelectorAll('#'+prefix+'-clr-btns .clr-btn').forEach(b=>b.classList.remove('sel'));
-          btnEl.classList.add('sel');
-          if(prefix==='si')siSelItemId=vid;else soSelItemId=vid;
-          const ci=items.find(i=>i.id===vid);
-          if(ci){const cs=stock(vid),cl=cs<=ci.min_stock&&ci.min_stock>0;stk.textContent=cs+' '+ci.unit+(cl?' ⚠':'');stk.style.color=cl?'#c62828':'#2e7d32';}
-          document.getElementById(prefix+'-qty').focus();
-        };})(v.id,btn));
-        btns.appendChild(btn);
-      });
-      document.getElementById(prefix+'-clr-box').style.display='block';return;
-    }
-  }
+  if(isWire(item)){wireColorChips(prefix,item);return;}
   document.getElementById(prefix+'-clr-box').style.display='none';
 }
 
