@@ -549,6 +549,9 @@ input:focus,select:focus{outline:none;border-color:#185FA5}
       <select id="cs-brand" onchange="renderClosingStock()" style="padding:9px 14px;border:2px solid #185FA5;border-radius:8px;font-size:14px;font-family:inherit;background:#fff;color:#1a1a1a;min-width:200px;font-weight:600;margin-bottom:0">
         <option value="">-- Select a Brand --</option>
       </select>
+      <label style="font-size:13px;font-weight:600;color:#333;white-space:nowrap">Length:</label>
+      <div id="cs-len" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"></div>
+      <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#333;cursor:pointer;white-space:nowrap"><input type="checkbox" id="cs-instock" checked onchange="renderClosingStock()"> IN STOCK ONLY</label>
       <span id="cs-item-count" style="font-size:13px;color:#555;font-weight:500"></span>
     </div>
   </div>
@@ -2479,27 +2482,56 @@ function renderReport(){
 const CS_BG={RED:'#e53935',YELLOW:'#FDD835',GREEN:'#7CB342',BLUE:'#1E88E5',BLACK:'#212121',WHITE:'#f5f5f5',GREY:'#9E9E9E'};
 const CS_TX={RED:'#fff',YELLOW:'#333',GREEN:'#fff',BLUE:'#fff',BLACK:'#FF8F00',WHITE:'#333',GREY:'#fff'};
 
-function buildWireMatrix(brandItems){
+function wireLen(i){const m=(i.name||'').toUpperCase().match(/(\d+(?:\.\d+)?)\s*MTRS?\b/);return m?m[1]+'MTR':null;}
+let csLenSel=[];
+function csOpts(){return{brand:document.getElementById('cs-brand')?.value||'',len:csLenSel.slice(),inOnly:!!document.getElementById('cs-instock')?.checked};}
+function csLenLabel(a){return (a||[]).join(' + ');}
+function csToggleLen(l){
+  if(!l)csLenSel=[];
+  else csLenSel=csLenSel.includes(l)?csLenSel.filter(x=>x!==l):csLenSel.concat(l);
+  renderClosingStock();
+}
+function csFillLengths(brandF){
+  const el=document.getElementById('cs-len');if(!el)return;
+  const lens=[...new Set(items.filter(i=>bK(i.brand)===bK(brandF)&&isWire(i)).map(wireLen).filter(Boolean))].sort((a,b)=>parseFloat(b)-parseFloat(a));
+  csLenSel=csLenSel.filter(l=>lens.includes(l));
+  const chip=(l,on,txt)=>'<button type="button" onclick="csToggleLen(\''+l+'\')" style="padding:7px 14px;border-radius:20px;font-size:13px;font-weight:700;font-family:inherit;cursor:pointer;border:2px solid #6a1b9a;background:'+(on?'#6a1b9a':'#fff')+';color:'+(on?'#fff':'#6a1b9a')+'">'+txt+'</button>';
+  el.innerHTML=chip('',!csLenSel.length,'ALL')+lens.map(l=>chip(l,csLenSel.includes(l),l)).join('');
+}
+// flat list used by CSV / Excel (respects length + in-stock filters)
+function csFlatItems(){
+  const o=csOpts();
+  let f=items.filter(i=>bK(i.brand)===bK(o.brand));
+  if(o.len.length)f=f.filter(i=>isWire(i)&&o.len.includes(wireLen(i)));
+  if(o.inOnly)f=f.filter(i=>stock(i.id)>0);
+  return f.sort((a,b)=>(a.category||'').localeCompare(b.category||'')||a.name.localeCompare(b.name));
+}
+function csTag(){const o=csOpts();return (o.len.length?o.len.join('+')+' ':'')+(o.inOnly?'IN STOCK ':'');}
+function buildWireMatrix(brandItems,inOnly,title,byLen){
   // Only wire items for this brand
   const wireItems=brandItems.filter(isWire);
   if(!wireItems.length) return '';
-  const usedColors=WIRE_COLORS.filter(c=>wireItems.some(i=>i.name.toUpperCase().endsWith(' '+c)));
+  const CS_ORDER=['RED','YELLOW','BLUE','BLACK','GREEN'];
+  const usedColors=WIRE_COLORS.filter(c=>wireItems.some(i=>i.name.toUpperCase().endsWith(' '+c))).sort((a,b)=>{const ia=CS_ORDER.indexOf(a),ib=CS_ORDER.indexOf(b);return (ia<0?99:ia)-(ib<0?99:ib);});
   if(!usedColors.length) return '';
   // Build rows keyed by baseName
-  const rows={};
+  let rows={};
   wireItems.forEach(i=>{
     const color=WIRE_COLORS.find(c=>i.name.toUpperCase().endsWith(' '+c));
     const base=baseName(i.name);
     if(!rows[base])rows[base]={};
     rows[base][color||'OTHER']=i;
   });
+  if(inOnly){Object.keys(rows).forEach(b=>{if(!Object.values(rows[b]).some(v=>stock(v.id)>0))delete rows[b];});}
+  if(!Object.keys(rows).length) return '<div class="empty">No in-stock wire items'+(title?' for '+title:'')+'.</div>';
   let h='';
-  h+='<div style="font-size:13px;font-weight:700;color:#185FA5;padding:10px 16px;background:#e8f0fb;border-bottom:1px solid #d0ddf5">🔌 Wires &amp; Cables — Colour Matrix</div>';
+  h+='<div style="font-size:13px;font-weight:700;color:#185FA5;padding:10px 16px;background:#e8f0fb;border-bottom:1px solid #d0ddf5">🔌 '+(title||'Wires &amp; Cables')+' — Colour Matrix</div>';
   h+='<div class="tw"><table style="border-collapse:collapse;width:100%;font-size:13px;margin-bottom:0">';
   h+='<thead><tr><th style="background:#f8f9fa;padding:9px 12px;border:1px solid #ddd;text-align:left;min-width:200px">Wire Type</th>';
   usedColors.forEach(c=>{h+='<th style="background:'+CS_BG[c]+';color:'+CS_TX[c]+';padding:9px 18px;border:1px solid #ddd;text-align:center;font-weight:700;min-width:75px">'+c+'</th>';});
   h+='</tr></thead><tbody>';
-  Object.keys(rows).sort().forEach((base,idx)=>{
+  const _ln=b=>parseFloat((wireLen({name:b})||'0'))||0;
+  Object.keys(rows).sort(byLen?((a,b)=>_ln(b)-_ln(a)||a.localeCompare(b)):undefined).forEach((base,idx)=>{
     h+='<tr style="background:'+(idx%2===0?'#fff':'#fafafa')+'">';
     h+='<td style="padding:9px 12px;border:1px solid #e0e0e0;font-weight:500">'+base+'</td>';
     usedColors.forEach(c=>{
@@ -2557,14 +2589,18 @@ function renderClosingStock(){
   }
   if(emptyState)emptyState.style.display='none';
   if(results)results.style.display='block';
-  const filtered=items.filter(i=>bK(i.brand)===bK(brandF));
-  if(!filtered.length){if(el)el.innerHTML='<div class="empty">No items found for this brand.</div>';if(countEl)countEl.textContent='';return;}
+  csFillLengths(brandF);
+  const _o=csOpts();
+  let filtered=items.filter(i=>bK(i.brand)===bK(brandF));
+  if(_o.len.length)filtered=filtered.filter(i=>isWire(i)&&_o.len.includes(wireLen(i)));
+  if(_o.inOnly)filtered=filtered.filter(i=>stock(i.id)>0);
+  if(!filtered.length){if(el)el.innerHTML='<div class="empty">No items found for this selection.</div>';if(countEl)countEl.textContent='';const sb0=document.getElementById('cs-summary-bar');if(sb0)sb0.innerHTML='';return;}
   const totalItems=filtered.length;
   const lowItems=filtered.filter(i=>stock(i.id)<=i.min_stock&&i.min_stock>0);
   const okItems=totalItems-lowItems.length;
   if(countEl)countEl.textContent=totalItems+' items';
   const sb=document.getElementById('cs-summary-bar');
-  if(sb){sb.innerHTML='<div class="rep-metric" style="flex:1;min-width:120px"><div class="rl">Brand</div><div class="rv" style="color:#185FA5;font-size:14px">'+brandF+'</div></div>'+'<div class="rep-metric" style="flex:1;min-width:120px"><div class="rl">Total Items</div><div class="rv" style="color:#185FA5">'+totalItems+'</div></div>'+'<div class="rep-metric" style="flex:1;min-width:120px"><div class="rl">OK Stock</div><div class="rv" style="color:#2e7d32">'+okItems+'</div></div>'+'<div class="rep-metric" style="flex:1;min-width:120px"><div class="rl">Low Stock</div><div class="rv" style="color:#c62828">'+lowItems.length+'</div></div>';}
+  if(sb){sb.innerHTML='<div class="rep-metric" style="flex:1;min-width:120px"><div class="rl">Brand</div><div class="rv" style="color:#185FA5;font-size:14px">'+brandF+(_o.len.length?' · '+csLenLabel(_o.len):'')+'</div></div>'+'<div class="rep-metric" style="flex:1;min-width:120px"><div class="rl">Total Items</div><div class="rv" style="color:#185FA5">'+totalItems+'</div></div>'+'<div class="rep-metric" style="flex:1;min-width:120px"><div class="rl">OK Stock</div><div class="rv" style="color:#2e7d32">'+okItems+'</div></div>'+'<div class="rep-metric" style="flex:1;min-width:120px"><div class="rl">Low Stock</div><div class="rv" style="color:#c62828">'+lowItems.length+'</div></div>';}
 
   const wireItems=filtered.filter(isWire);
   const pipeItems=filtered.filter(isPurePipe);
@@ -2577,7 +2613,7 @@ function renderClosingStock(){
   // to just disappear entirely (still counted in "Total Items", but
   // never shown anywhere). Fixed: fall back to listing them as normal
   // category rows instead of silently dropping them.
-  const wireMatrixHtml=wireItems.length?buildWireMatrix(wireItems):'';
+  const wireMatrixHtml=wireItems.length?buildWireMatrix(wireItems,false,csLenLabel(_o.len),_o.len.length>0):'';
   if(wireMatrixHtml) html+=wireMatrixHtml;
   else if(wireItems.length) otherItems=otherItems.concat(wireItems);
 
@@ -2712,30 +2748,30 @@ function printPipeStock(){
 function exportClosingStockCSV(){
   const brandF=document.getElementById('cs-brand')?.value||'';
   if(!brandF){toast('Please select a brand first','err');return;}
-  const filtered=items.filter(i=>bK(i.brand)===bK(brandF)).sort((a,b)=>(a.category||'').localeCompare(b.category||'')||a.name.localeCompare(b.name));
+  const filtered=csFlatItems();
   const rows=[['Brand','Category','Item','Closing Stock','Unit','Min Level','Status']];
   filtered.forEach(i=>{const s=stock(i.id),low=s<=i.min_stock&&i.min_stock>0;rows.push([i.brand||'',i.category||'Other',i.name,s,i.unit,i.min_stock,low?'Low':'OK']);});
   const csv=rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\n');
-  const a=document.createElement('a');a.href='data:text/csv;charset=utf-8,\uFEFF'+encodeURIComponent(csv);a.download=stockFileName(brandF,currentLoc,'STOCK')+'.csv';a.click();toast('Closing stock exported!','ok');
+  const a=document.createElement('a');a.href='data:text/csv;charset=utf-8,\uFEFF'+encodeURIComponent(csv);a.download=stockFileName(brandF,currentLoc,csTag()+'STOCK')+'.csv';a.click();toast('Closing stock exported!','ok');
 }
 function exportClosingStockXLSX(){
   const brandF=document.getElementById('cs-brand')?.value||'';
   if(!brandF){toast('Please select a brand first','err');return;}
-  const filtered=items.filter(i=>bK(i.brand)===bK(brandF)).sort((a,b)=>(a.category||'').localeCompare(b.category||'')||a.name.localeCompare(b.name));
+  const filtered=csFlatItems();
   const ws_data=[['Brand','Category','Item','Closing Stock','Unit','Min Level','Status']];
   filtered.forEach(i=>{const s=stock(i.id),low=s<=i.min_stock&&i.min_stock>0;ws_data.push([i.brand||'',i.category||'Other',i.name,s,i.unit,i.min_stock,low?'Low':'OK']);});
-  const wb=XLSX.utils.book_new();const ws=XLSX.utils.aoa_to_sheet(ws_data);ws['!cols']=[{wch:16},{wch:22},{wch:32},{wch:14},{wch:8},{wch:10},{wch:8}];XLSX.utils.book_append_sheet(wb,ws,'Closing Stock');XLSX.writeFile(wb,stockFileName(brandF,currentLoc,'STOCK')+'.xlsx');toast('Closing stock exported!','ok');
+  const wb=XLSX.utils.book_new();const ws=XLSX.utils.aoa_to_sheet(ws_data);ws['!cols']=[{wch:16},{wch:22},{wch:32},{wch:14},{wch:8},{wch:10},{wch:8}];XLSX.utils.book_append_sheet(wb,ws,'Closing Stock');XLSX.writeFile(wb,stockFileName(brandF,currentLoc,csTag()+'STOCK')+'.xlsx');toast('Closing stock exported!','ok');
 }
 function printClosingStock(){
   const brandF=document.getElementById('cs-brand')?.value||'';
   if(!brandF){toast('Please select a brand first','err');return;}
   const m=document.getElementById('csPrintMeta');
-  if(m)m.textContent=currentLoc+' | Brand: '+brandF+' | '+new Date().toLocaleString('en-IN');
+  if(m)m.textContent=currentLoc+' | Brand: '+brandF+(csOpts().len.length?' | Length: '+csLenLabel(csOpts().len):'')+(csOpts().inOnly?' | In Stock Only':'')+' | '+new Date().toLocaleString('en-IN');
   document.getElementById('csPrintHdr').style.display='block';
   const orig=[...document.querySelectorAll('.page')].map(p=>p.classList.contains('active'));
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   document.getElementById('page-closingstock').classList.add('active');
-  const _t=document.title;document.title=stockFileName(document.getElementById('cs-brand')?.value||'',currentLoc,'STOCK');window.print();setTimeout(()=>{document.title=_t;},1500);
+  const _t=document.title;document.title=stockFileName(document.getElementById('cs-brand')?.value||'',currentLoc,csTag()+'STOCK');window.print();setTimeout(()=>{document.title=_t;},1500);
   setTimeout(()=>{document.getElementById('csPrintHdr').style.display='none';document.querySelectorAll('.page').forEach((p,i)=>{if(orig[i])p.classList.add('active');});},1000);
 }
 
