@@ -2194,12 +2194,19 @@ function wireColorChips(prefix,item){
   btns.innerHTML='';
   WIRE_COLORS.forEach(c=>{
     const v=variants.find(i=>i.name.toUpperCase().endsWith(' '+c));
+    if(c==='CUSTOM'){ // always offer a button that ASKS for the colour name
+      const nb=document.createElement('button');nb.type='button';nb.className='clr-btn';
+      nb.style.cssText=CLR_CSS.CUSTOM;nb.innerHTML='+ CUSTOM COLOR';nb.title='Enter any colour name';
+      nb.addEventListener('click',function(){createWireColor(prefix,item,base,'CUSTOM');});
+      btns.appendChild(nb);
+      if(!v)return;
+    }
     if(!v&&!COMMON.includes(c))return;
     const btn=document.createElement('button');btn.type='button';btn.className='clr-btn';
     btn.style.cssText=CLR_CSS[c]||'background:#888;color:#fff';
     if(v){
       const vs=stock(v.id),vlow=vs<=v.min_stock&&v.min_stock>0;
-      btn.innerHTML='● '+c+' <span style="font-size:10px;opacity:.85">('+vs+')'+(vlow?' ⚠':'')+'</span>';
+      btn.innerHTML='● '+(c==='CUSTOM'?'CUSTOM (OLD ITEM - RENAME)':c)+' <span style="font-size:10px;opacity:.85">('+vs+')'+(vlow?' ⚠':'')+'</span>';
       if(c===curColor)btn.classList.add('sel');
       btn.addEventListener('click',function(){
         document.querySelectorAll('#'+prefix+'-clr-btns .clr-btn').forEach(b=>b.classList.remove('sel'));
