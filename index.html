@@ -4078,8 +4078,10 @@ function getLedgerRows(partyName, type){
     .sort((a,b)=>a.date.localeCompare(b.date)||a.created_at.localeCompare(b.created_at));
 }
 
+const sessionLedgerIds=new Set(); // entries added in this session can be edited/deleted without admin PIN
 function buildLedgerTable(rows, type){
   if(!rows.length)return '<div class="empty">No entries found for this party.</div>';
+  const showAct=isAdmin||rows.some(r=>sessionLedgerIds.has(r.id));
   let balance=0;
   const accentColor=type==='SUPPLIER'?'#185FA5':'#e65100';
   const todayStr=today();
@@ -4095,7 +4097,7 @@ function buildLedgerTable(rows, type){
         <th style="padding:8px 10px;text-align:right;white-space:nowrap">Balance (₹)</th>
         <th style="padding:8px 10px;text-align:center;white-space:nowrap">Due On</th>
         <th style="padding:8px 10px;text-align:center;white-space:nowrap">Overdue By</th>
-        ${isAdmin?'<th style="padding:8px 10px;text-align:center">Action</th>':''}
+        ${showAct?'<th style="padding:8px 10px;text-align:center">Action</th>':''}
       </tr>
     </thead><tbody>`;
 
@@ -4124,10 +4126,10 @@ function buildLedgerTable(rows, type){
       <td style="padding:7px 10px;text-align:right;font-weight:700;color:${balance>0?'#c62828':balance<0?'#2e7d32':'#333'}">₹${fmt(Math.abs(balance))}${balance<0?' (Adv)':''}</td>
       <td style="padding:7px 10px;text-align:center;font-size:12px;color:#555">${dueDate||'--'}</td>
       <td style="padding:7px 10px;text-align:center">${overdueCell}</td>
-      ${isAdmin?`<td style="padding:7px 10px;text-align:center;white-space:nowrap">
+      ${showAct?(isAdmin||sessionLedgerIds.has(r.id)?`<td style="padding:7px 10px;text-align:center;white-space:nowrap">
         <button class="btn sm primary" onclick="editLedgerEntry('${r.id}')" style="margin-right:3px" title="Edit entry">✏</button>
         <button class="btn sm dng" onclick="deleteLedgerEntry('${r.id}','${type}')" title="Delete entry">🗑</button>
-      </td>`:''}
+      </td>`:'<td></td>'):''}
     </tr>`;
   });
 
@@ -4139,7 +4141,7 @@ function buildLedgerTable(rows, type){
     <td style="padding:9px 10px;text-align:right;color:#c62828">₹${fmt(totalDebit)}</td>
     <td style="padding:9px 10px;text-align:right;color:#2e7d32">₹${fmt(totalCredit)}</td>
     <td style="padding:9px 10px;text-align:right;color:${balance>0?'#c62828':balance<0?'#2e7d32':'#333'}">₹${fmt(Math.abs(balance))}${balance<0?' (Adv)':''}</td>
-    <td colspan="${isAdmin?3:2}"></td>
+    <td colspan="${showAct?3:2}"></td>
   </tr>`;
   html+='</tbody></table>';
   return html;
@@ -4299,7 +4301,8 @@ async function saveLedgerEntry(){
     } else {
       const res=await api('POST','ledger_entries',payload);
       ledgerEntries.push(res[0]||{id:'loc_'+Date.now(),...payload});
-      toast('Entry saved ✓','ok');
+      if(res[0]&&res[0].id!=null)sessionLedgerIds.add(res[0].id);
+      toast('Entry saved ✓ (use ✏ / 🗑 in the Detailed Ledger to correct it)','ok');
       // Auto-save party to master
       await autoSaveParty(party, type);
     }
