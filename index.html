@@ -1388,6 +1388,37 @@ const SUPA_KEY='sb_publishable_j3BvHCejXy9hOnlB0EpcSw_6nJM5N-l';
 const ADMIN_PIN='220593';
 const WIRE_COLORS=['RED','YELLOW','GREEN','BLUE','BLACK','WHITE','GREY','ORANGE','BROWN','PINK','VIOLET','CUSTOM'];
 const CLR_CSS={RED:'background:#e53935;color:#fff',YELLOW:'background:#FDD835;color:#333',GREEN:'background:#7CB342;color:#fff',BLUE:'background:#1E88E5;color:#fff',BLACK:'background:#212121;color:#FF8F00',WHITE:'background:#f5f5f5;color:#333;border:1px solid #ccc',GREY:'background:#9E9E9E;color:#fff',ORANGE:'background:#FB8C00;color:#fff',BROWN:'background:#6D4C41;color:#fff',PINK:'background:#EC407A;color:#fff',VIOLET:'background:#5E35B1;color:#fff',CUSTOM:'background:#8E24AA;color:#fff'};
+
+// ---- Custom colours: real colour names typed by the user (saved on this device) ----
+function registerWireColor(name){
+  name=String(name||'').replace(/\s+/g,' ').trim().toUpperCase();
+  if(!name||name==='CUSTOM')return '';
+  if(!WIRE_COLORS.includes(name)){
+    WIRE_COLORS.unshift(name); // front, so longer names like "SKY BLUE" match before "BLUE"
+    CLR_CSS[name]='background:#8E24AA;color:#fff';
+  }
+  return name;
+}
+function saveCustomColor(name){
+  name=registerWireColor(name);if(!name)return '';
+  try{const l=JSON.parse(localStorage.getItem('custom_wire_colors')||'[]');if(!l.includes(name)){l.push(name);localStorage.setItem('custom_wire_colors',JSON.stringify(l));}}catch(e){}
+  // Shared with ALL users via Supabase table wire_colors (ignored if it already exists / table not created yet)
+  api('POST','wire_colors',{name}).catch(e=>{if(!/duplicate|23505|409/i.test(String(e.message)))console.warn('wire_colors save failed',e.message);});
+  return name;
+}
+async function loadSharedColors(){
+  try{const rows=await api('GET','wire_colors?select=name&order=name');rows.forEach(r=>registerWireColor(r.name));}
+  catch(e){console.warn('wire_colors not available (run the SQL once):',e.message);}
+}
+function askCustomColor(){
+  const v=prompt('Enter the colour name (e.g. GREY, WHITE, SKY BLUE):');
+  if(v===null)return '';
+  const n=v.replace(/\s+/g,' ').trim().toUpperCase();
+  if(!n){toast('Colour name is empty','err');return '';}
+  if(n==='CUSTOM'){toast('Type the actual colour name, not CUSTOM','err');return '';}
+  return n;
+}
+try{JSON.parse(localStorage.getItem('custom_wire_colors')||'[]').forEach(registerWireColor);}catch(e){}
 function bK(b){return (b||'Unknown Brand').toString().trim().replace(/\s+/g,' ').toUpperCase();}
 function locKey(l){return (l||'GODOWN').toString().trim().toUpperCase();}
 // Pipe sizes — ordered small→large; detection checks name for these tokens
@@ -1799,6 +1830,7 @@ async function fixIndCopperUnits(){
 async function load(silent){
   if(!silent) sync('Syncing...');
   try{
+    await loadSharedColors();
     const allItems=dedupeById(await apiAll('item_stock_fast?select=*&order=name,id'));
     const allTxns=dedupeById(await apiAll('transactions?select=id,item_id,type,qty,date,note,supplier,customer,operator,created_at,credit_days,is_paid&order=created_at.desc,id'));
     // UNIT RULE: IND COPPER wire = COILS. All other wires & cables = METERS. Saved to database too.
@@ -2084,11 +2116,13 @@ async function bulkAddColorItems(){
   const selected=[...document.querySelectorAll('.bulk-clr-chk:checked')].map(c=>c.value);
   if(!selected.length){toast('Tick at least one color','err');return;}
   let createdCount=0, skipped=[];
-  for(const color of selected){
+  for(let color of selected){
+    const chipKey=color;
+    if(color==='CUSTOM'){const cn=askCustomColor();if(!cn){skipped.push('CUSTOM (no name)');continue;}color=saveCustomColor(cn)||cn;}
     const fullName=(base+' '+color).replace(/\s+/g,' ').trim().toUpperCase();
     const dupe=items.find(i=>i.name.trim().toUpperCase()===fullName && (i.brand||'').trim().toLowerCase()===brand.toLowerCase() && (i.location||'')===currentLoc);
     if(dupe){skipped.push(color);continue;}
-    const stockEl=document.getElementById('bulk-stock-'+color);
+    const stockEl=document.getElementById('bulk-stock-'+chipKey);
     const opening=parseFloat(stockEl?stockEl.value:0)||0;
     try{
       const res=await api('POST','items',{name:fullName,category:cat,unit,opening_stock:opening,min_stock:minStock,brand,location:currentLoc});
@@ -2184,6 +2218,7 @@ function wireColorChips(prefix,item){
   box.style.display='block';
 }
 async function createWireColor(prefix,item,base,color){
+  if(color==='CUSTOM'){color=askCustomColor();if(!color)return;color=saveCustomColor(color)||color;}
   const fullName=(base+' '+color).replace(/\s+/g,' ').trim().toUpperCase();
   if(!confirm('Create new item:\n'+fullName+' ('+item.unit+') ?'))return;
   try{
